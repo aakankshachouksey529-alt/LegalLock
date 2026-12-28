@@ -20,7 +20,7 @@ export async function checkPermission(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      document_id: documentId,
+      document_id: String(documentId),
       action,
     }),
   });
@@ -140,3 +140,4 @@ export async function revokePermissions(
 
   return response.json();
 }
+

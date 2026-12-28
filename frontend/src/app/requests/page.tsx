@@ -2,21 +2,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import RequestList from "@/modules/permissions/RequestList";
+import RequestList, {
+  type AccessRequest,
+} from "@/modules/permissions/RequestList";
+
 import {
   getPendingRequests,
   reviewAccessRequest,
 } from "@/services/permissions.api";
-
-type AccessRequest = {
-  id: string;
-  document_id: number;
-  document_name?: string;
-  requester_id: string;
-  request_type: "VIEW_DOWNLOAD" | "MODIFY";
-  status: "PENDING" | "APPROVED" | "REJECTED";
-  created_at?: string;
-};
 
 export default function RequestsPage() {
   const [requests, setRequests] = useState<AccessRequest[]>([]);
@@ -24,15 +17,14 @@ export default function RequestsPage() {
   const [error, setError] = useState("");
 
   const fetchRequests = useCallback(async () => {
-    try {
-      setError("");
+    setLoading(true);
+    setError("");
 
+    try {
       const response = await getPendingRequests();
 
       if (!response.success) {
-        throw new Error(
-          response.message || "Unable to fetch access requests."
-        );
+        throw new Error("Unable to fetch access requests.");
       }
 
       setRequests(response.data ?? []);
@@ -40,68 +32,164 @@ export default function RequestsPage() {
       setError(
         err instanceof Error
           ? err.message
-          : "Unable to load access requests."
+          : "Something went wrong while loading requests."
       );
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    fetchRequests();
-  }, [fetchRequests]);
-
-  async function handleReview(
+  const handleReview = async (
     requestId: string,
     decision: "APPROVED" | "REJECTED"
-  ) {
+  ) => {
     const response = await reviewAccessRequest(requestId, decision);
 
     if (!response.success) {
-      throw new Error(
-        response.message || "Unable to review access request."
-      );
+      throw new Error("Unable to review this request.");
     }
 
     await fetchRequests();
-  }
+  };
+
+  useEffect(() => {
+    void fetchRequests();
+  }, [fetchRequests]);
+
+  const pendingCount = requests.filter(
+    (request) => request.status === "PENDING"
+  ).length;
+
+  const approvedCount = requests.filter(
+    (request) => request.status === "APPROVED"
+  ).length;
+
+  const rejectedCount = requests.filter(
+    (request) => request.status === "REJECTED"
+  ).length;
 
   return (
-    <main className="space-y-6 p-6">
-      <div>
-        <h1 className="text-2xl font-bold">Access Requests</h1>
-        <p className="text-sm text-gray-500">
-          Review requests for documents owned by you.
-        </p>
-      </div>
-
-      {loading ? (
-        <p className="text-sm text-gray-500">
-          Loading access requests...
-        </p>
-      ) : error ? (
-        <div>
-          <p role="alert" className="text-sm text-red-600">
-            {error}
-          </p>
-
-          <button
-            type="button"
-            onClick={() => {
-              setLoading(true);
-              fetchRequests();
-            }}
-            className="mt-3 rounded bg-blue-600 px-4 py-2 text-white"
-          >
-            Retry
-          </button>
+    <div className="ll-shell">
+      <aside className="ll-sidebar">
+        <div className="ll-brand">
+          <div className="ll-brand-icon">L</div>
+          <div>
+            <h2>LegalLock</h2>
+            <span>SECURE DOCUMENT SYSTEM</span>
+          </div>
         </div>
-      ) : (
-        <RequestList
-          requests={requests}
-          onReview={handleReview}
-        />
-      )}
-    </main>
+
+        <div className="ll-nav-label">WORKSPACE</div>
+
+        <nav className="ll-nav">
+          <a href="/documents" className="ll-nav-link">
+            <span>▤</span> Documents
+          </a>
+
+          <a href="/requests" className="ll-nav-link active">
+            <span>▣</span> Access Requests
+          </a>
+        </nav>
+
+        <div className="ll-sidebar-bottom">
+          <span className="ll-security-dot" />
+          Secure Access Control
+        </div>
+      </aside>
+
+      <div className="ll-main">
+        <header className="ll-topbar">
+          <span>LegalLock / Access Requests</span>
+          <span className="ll-topbar-status">
+            <span className="ll-security-dot" />
+            Security Console
+          </span>
+        </header>
+
+        <main className="ll-content">
+          <div className="ll-heading-row">
+            <div>
+              <p className="ll-eyebrow">PERMISSIONS MANAGEMENT</p>
+              <h1>Access Requests</h1>
+              <p className="ll-subtitle">
+                Review and manage requests for access to your documents.
+              </p>
+            </div>
+
+            <button
+              className="ll-refresh"
+              onClick={() => void fetchRequests()}
+              disabled={loading}
+            >
+              {loading ? "Refreshing..." : "↻ Refresh"}
+            </button>
+          </div>
+
+          <section className="ll-stats">
+            <div className="ll-stat-card">
+              <span>Total Requests</span>
+              <strong>{requests.length}</strong>
+            </div>
+
+            <div className="ll-stat-card">
+              <span>Pending</span>
+              <strong>{pendingCount}</strong>
+            </div>
+
+            <div className="ll-stat-card">
+              <span>Approved</span>
+              <strong>{approvedCount}</strong>
+            </div>
+
+            <div className="ll-stat-card">
+              <span>Rejected</span>
+              <strong>{rejectedCount}</strong>
+            </div>
+          </section>
+
+          <section className="ll-request-section">
+            <div className="ll-section-heading">
+              <div>
+                <h2>Request Queue</h2>
+                <p>Review document access requests.</p>
+              </div>
+
+              <span className="ll-count">
+                {pendingCount} Pending
+              </span>
+            </div>
+
+            {loading ? (
+              <div className="ll-state">
+                <div className="ll-loader" />
+                <p>Loading access requests...</p>
+              </div>
+            ) : error ? (
+              <div className="ll-error">
+                <h3>Unable to load requests</h3>
+                <p>{error}</p>
+
+                <button
+                  className="ll-refresh"
+                  style={{ marginTop: 14 }}
+                  onClick={() => void fetchRequests()}
+                >
+                  Try again
+                </button>
+              </div>
+            ) : (
+              <RequestList
+                requests={requests}
+                onReview={handleReview}
+              />
+            )}
+          </section>
+
+          <div className="ll-footer">
+            LEGALLOCK · SECURE DIGITAL DOCUMENT MANAGEMENT · ACCESS CONTROL
+          </div>
+        </main>
+      </div>
+    </div>
   );
 }
