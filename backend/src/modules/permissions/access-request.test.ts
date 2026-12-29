@@ -133,3 +133,104 @@ test("owner can reject a pending request", async () => {
   );
   assert.equal(result.success, true);
 });
+test("invalid document ID is rejected", async () => {
+  const db = new MockDatabase();
+
+  const result = await AccessRequestService.createRequest(
+    db as any, USER, "0", "VIEW_DOWNLOAD"
+  );
+
+  assert.equal(result.success, false);
+  assert.equal(db.calls.length, 0);
+});
+
+test("invalid request type is rejected", async () => {
+  const db = new MockDatabase();
+
+  const result = await AccessRequestService.createRequest(
+    db as any, USER, DOCUMENT, "DELETE" as any
+  );
+
+  assert.equal(result.success, false);
+  assert.equal(db.calls.length, 0);
+});
+
+test("invalid review decision is rejected", async () => {
+  const db = new MockDatabase();
+
+  const result = await AccessRequestService.reviewRequest(
+    db as any, REQUEST_ID, OWNER, "INVALID" as any
+  );
+
+  assert.equal(result.success, false);
+  assert.equal(db.calls.length, 0);
+});
+
+test("approved VIEW_DOWNLOAD request grants VIEW and DOWNLOAD", async () => {
+  const db = new MockDatabase([[
+    {
+      id: REQUEST_ID,
+      document_id: DOCUMENT,
+      requester_id: USER,
+      request_type: "VIEW_DOWNLOAD",
+      status: "APPROVED"
+    }
+  ]]);
+
+  const result = await AccessRequestService.reviewRequest(
+    db as any, REQUEST_ID, OWNER, "APPROVED"
+  );
+
+  assert.equal(result.success, true);
+  assert.match(db.calls[0].sql, /request_type = 'VIEW_DOWNLOAD'/);
+  assert.match(db.calls[0].sql, /can_download/);
+});
+
+test("approved MODIFY request grants MODIFY", async () => {
+  const db = new MockDatabase([[
+    {
+      id: REQUEST_ID,
+      document_id: DOCUMENT,
+      requester_id: USER,
+      request_type: "MODIFY",
+      status: "APPROVED"
+    }
+  ]]);
+
+  const result = await AccessRequestService.reviewRequest(
+    db as any, REQUEST_ID, OWNER, "APPROVED"
+  );
+
+  assert.equal(result.success, true);
+  assert.match(db.calls[0].sql, /request_type = 'MODIFY'/);
+});
+
+test("rejected request does not insert permissions", async () => {
+  const db = new MockDatabase([[
+    {
+      id: REQUEST_ID,
+      document_id: DOCUMENT,
+      requester_id: USER,
+      request_type: "VIEW_DOWNLOAD",
+      status: "REJECTED"
+    }
+  ]]);
+
+  const result = await AccessRequestService.reviewRequest(
+    db as any, REQUEST_ID, OWNER, "REJECTED"
+  );
+
+  assert.equal(result.success, true);
+  assert.match(db.calls[0].sql, /WHERE status = 'APPROVED'/);
+});
+
+test("invalid reviewer ID is rejected without database query", async () => {
+  const db = new MockDatabase();
+
+  const result = await AccessRequestService.reviewRequest(
+    db as any, REQUEST_ID, "invalid", "APPROVED"
+  );
+
+  assert.equal(result.success, false);
+  assert.equal(db.calls.length, 0);
+});
