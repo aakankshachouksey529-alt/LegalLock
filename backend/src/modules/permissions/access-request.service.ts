@@ -25,7 +25,7 @@ interface DocumentRow {
 
 interface AccessRequestRow {
   id: string;
-  document_id: number;
+  document_id: string;
   requester_id: string;
   request_type: AccessRequestType;
   status: AccessRequestStatus;
@@ -41,8 +41,11 @@ const VALID_REQUEST_TYPES: AccessRequestType[] = [
   "MODIFY",
 ];
 
+const isValidDocumentId = (id: string): boolean =>
+  typeof id === "string" && /^[1-9]\d*$/.test(id);
+
 export class AccessRequestService {
-  // 1. Fetch pending requests for documents owned by the user.
+  // Fetch pending requests for documents owned by the user.
   static async getPendingRequests(
     db: DatabaseClient,
     ownerId: string
@@ -78,17 +81,16 @@ export class AccessRequestService {
     };
   }
 
-  // 2. Create a new access request.
+  // Create a new access request.
   static async createRequest(
     db: DatabaseClient,
     requesterId: string,
-    documentId: number,
+    documentId: string,
     requestType: AccessRequestType
   ) {
     if (
       !isValidUUID(requesterId) ||
-      !Number.isInteger(documentId) ||
-      documentId <= 0 ||
+      !isValidDocumentId(documentId) ||
       !VALID_REQUEST_TYPES.includes(requestType)
     ) {
       return {
@@ -158,7 +160,7 @@ export class AccessRequestService {
     }
   }
 
-  // 3. Approve or reject a request.
+  // Approve or reject a request.
   // Only the document owner can review it.
   static async reviewRequest(
     db: DatabaseClient,

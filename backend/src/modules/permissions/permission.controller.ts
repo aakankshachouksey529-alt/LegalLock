@@ -1,5 +1,9 @@
 
-import { PermissionService, PermissionType } from "./permission.service";
+import {
+  PermissionService,
+  PermissionType,
+} from "./permission.service";
+
 import {
   AccessRequestService,
   AccessRequestType,
@@ -14,7 +18,7 @@ type DatabaseClient = {
 
 interface PermissionInput {
   userId: string;
-  documentId: number;
+  documentId: string;
   permission: PermissionType;
 }
 
@@ -41,7 +45,7 @@ export class PermissionController {
   static async createAccessRequest(
     db: DatabaseClient,
     requesterId: string,
-    documentId: number,
+    documentId: string,
     requestType: AccessRequestType
   ) {
     return AccessRequestService.createRequest(
@@ -66,6 +70,8 @@ export class PermissionController {
       decision
     );
   }
+
+  // Fetch pending requests.
   static async getPendingRequests(
     db: DatabaseClient,
     ownerId: string
@@ -76,7 +82,7 @@ export class PermissionController {
   // Grant permissions to an individual user.
   static async grantPermission(
     db: DatabaseClient,
-    documentId: number,
+    documentId: string,
     ownerId: string,
     target: { userId: string },
     permissions: PermissionType[]
@@ -93,7 +99,7 @@ export class PermissionController {
   // Revoke permissions from an individual user.
   static async revokePermission(
     db: DatabaseClient,
-    documentId: number,
+    documentId: string,
     ownerId: string,
     target: { userId: string },
     permissions: PermissionType[]

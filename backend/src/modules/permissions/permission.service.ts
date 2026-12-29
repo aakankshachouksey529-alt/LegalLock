@@ -20,7 +20,7 @@ export interface DatabaseClient {
 
 export interface PermissionInput {
   userId: string;
-  documentId: number;
+  documentId: string;
   permission: PermissionType;
 }
 
@@ -42,6 +42,10 @@ const VALID_PERMISSIONS: PermissionType[] = [
   "SHARE",
 ];
 
+// Validate BIGINT document IDs without converting them to Number.
+const isValidDocumentId = (id: string): boolean =>
+  typeof id === "string" && /^[1-9]\d*$/.test(id);
+
 export class PermissionService {
   // Check whether a user has permission.
   static async hasPermission(
@@ -52,8 +56,7 @@ export class PermissionService {
 
     if (
       !isValidUUID(userId) ||
-      !Number.isInteger(documentId) ||
-      documentId <= 0 ||
+      !isValidDocumentId(documentId) ||
       !VALID_PERMISSIONS.includes(permission)
     ) {
       return false;
@@ -106,14 +109,13 @@ export class PermissionService {
   // Grant permissions to an individual user.
   static async grantPermission(
     db: DatabaseClient,
-    documentId: number,
+    documentId: string,
     ownerId: string,
     target: { userId: string },
     permissions: PermissionType[]
   ) {
     if (
-      !Number.isInteger(documentId) ||
-      documentId <= 0 ||
+      !isValidDocumentId(documentId) ||
       !isValidUUID(ownerId) ||
       !isValidUUID(target?.userId) ||
       ownerId === target.userId ||
@@ -186,14 +188,13 @@ export class PermissionService {
   // Revoke permissions from an individual user.
   static async revokePermission(
     db: DatabaseClient,
-    documentId: number,
+    documentId: string,
     ownerId: string,
     target: { userId: string },
     permissions: PermissionType[]
   ) {
     if (
-      !Number.isInteger(documentId) ||
-      documentId <= 0 ||
+      !isValidDocumentId(documentId) ||
       !isValidUUID(ownerId) ||
       !isValidUUID(target?.userId) ||
       ownerId === target.userId ||

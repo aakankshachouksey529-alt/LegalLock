@@ -1,29 +1,33 @@
 
-import { Request, Router } from "express";
+import { Router, Request, Response } from "express";
 import { PermissionController } from "./permission.controller";
+import { PermissionType } from "./permission.service";
+import { AccessRequestType } from "./access-request.service";
 
 const router = Router();
 
-interface AuthenticatedRequest extends Request {
+type AuthenticatedRequest = Request & {
   auth?: {
-    sub: string;
-    sid: string;
-    role: "officer" | "lawyer";
+    sub?: string;
   };
-}
+};
 
 function getAuthenticatedUserId(req: Request): string | null {
-  const auth = (req as AuthenticatedRequest).auth;
-
-  if (!auth || typeof auth.sub !== "string" || !auth.sub.trim()) {
-    return null;
-  }
-
-  return auth.sub;
+  const authReq = req as AuthenticatedRequest;
+  return authReq.auth?.sub ?? null;
 }
 
-// 1. Check document permission
-router.post("/check", async (req, res, next) => {
+function getDatabase(req: Request) {
+  return req.app.locals.db;
+}
+
+// Safely get a single route parameter.
+function getSingleParam(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+// Check permission.
+router.post("/check", async (req: Request, res: Response) => {
   try {
     const userId = getAuthenticatedUserId(req);
 
@@ -36,23 +40,46 @@ router.post("/check", async (req, res, next) => {
 
     const { document_id, action } = req.body;
 
+    const allowedActions: PermissionType[] = [
+      "VIEW",
+      "DOWNLOAD",
+      "MODIFY",
+      "SHARE",
+    ];
+
+    if (
+      typeof document_id !== "string" ||
+      !/^[1-9]\d*$/.test(document_id) ||
+      !allowedActions.includes(action)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid permission check details",
+      });
+    }
+
     const result = await PermissionController.checkPermission(
-      req.app.locals.db,
+      getDatabase(req),
       {
         userId,
-        documentId: Number(document_id),
+        documentId: document_id,
         permission: action,
       }
     );
 
     return res.status(200).json(result);
   } catch (error) {
-    next(error);
+    console.error("Permission check error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to check permission",
+    });
   }
 });
 
-// 2. Get pending access requests for authenticated owner
-router.get("/requests/pending", async (req, res, next) => {
+// Get pending requests.
+router.get("/requests/pending", async (req: Request, res: Response) => {
   try {
     const ownerId = getAuthenticatedUserId(req);
 
@@ -64,18 +91,23 @@ router.get("/requests/pending", async (req, res, next) => {
     }
 
     const result = await PermissionController.getPendingRequests(
-      req.app.locals.db,
+      getDatabase(req),
       ownerId
     );
 
-    return res.status(result.success ? 200 : 400).json(result);
+    return res.status(200).json(result);
   } catch (error) {
-    next(error);
+    console.error("Pending requests error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch pending requests",
+    });
   }
 });
 
-// 3. Submit access request
-router.post("/documents/:id/requests", async (req, res, next) => {
+// Submit an access request.
+router.post("/documents/:id/requests", async (req: Request, res: Response) => {
   try {
     const requesterId = getAuthenticatedUserId(req);
 
@@ -86,23 +118,45 @@ router.post("/documents/:id/requests", async (req, res, next) => {
       });
     }
 
+    const documentId = getSingleParam(req.params.id);
     const { requestType } = req.body;
 
+    const allowedTypes: AccessRequestType[] = [
+      "VIEW_DOWNLOAD",
+      "MODIFY",
+    ];
+
+    if (
+      !documentId ||
+      !/^[1-9]\d*$/.test(documentId) ||
+      !allowedTypes.includes(requestType)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid access request details",
+      });
+    }
+
     const result = await PermissionController.createAccessRequest(
-      req.app.locals.db,
+      getDatabase(req),
       requesterId,
-      Number(req.params.id),
+      documentId,
       requestType
     );
 
     return res.status(result.success ? 201 : 400).json(result);
   } catch (error) {
-    next(error);
+    console.error("Create access request error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to submit access request",
+    });
   }
 });
 
-// 4. Approve or reject access request
-router.patch("/requests/:id/review", async (req, res, next) => {
+// Review an access request.
+router.patch("/requests/:id/review", async (req: Request, res: Response) => {
   try {
     const reviewerId = getAuthenticatedUserId(req);
 
@@ -113,75 +167,134 @@ router.patch("/requests/:id/review", async (req, res, next) => {
       });
     }
 
+    const requestId = getSingleParam(req.params.id);
     const { decision } = req.body;
 
+    if (
+      !requestId ||
+      !/^[0-9a-fA-F-]{36}$/.test(requestId) ||
+      !["APPROVED", "REJECTED"].includes(decision)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid review details",
+      });
+    }
+
     const result = await PermissionController.reviewAccessRequest(
-      req.app.locals.db,
-      req.params.id,
+      getDatabase(req),
+      requestId,
       reviewerId,
       decision
     );
 
     return res.status(result.success ? 200 : 400).json(result);
   } catch (error) {
-    next(error);
+    console.error("Review access request error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to review access request",
+    });
   }
 });
 
-// 5. Grant permissions to an individual user
-router.post("/documents/:id/permissions", async (req, res, next) => {
-  try {
-    const ownerId = getAuthenticatedUserId(req);
+// Grant permissions.
+router.post(
+  "/documents/:id/permissions",
+  async (req: Request, res: Response) => {
+    try {
+      const ownerId = getAuthenticatedUserId(req);
 
-    if (!ownerId) {
-      return res.status(401).json({
+      if (!ownerId) {
+        return res.status(401).json({
+          success: false,
+          message: "Authentication required",
+        });
+      }
+
+      const documentId = getSingleParam(req.params.id);
+      const { target, permissions } = req.body;
+
+      if (
+        !documentId ||
+        !/^[1-9]\d*$/.test(documentId) ||
+        !target ||
+        !Array.isArray(permissions)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid permission details",
+        });
+      }
+
+      const result = await PermissionController.grantPermission(
+        getDatabase(req),
+        documentId,
+        ownerId,
+        target,
+        permissions
+      );
+
+      return res.status(result.success ? 200 : 400).json(result);
+    } catch (error) {
+      console.error("Grant permission error:", error);
+
+      return res.status(500).json({
         success: false,
-        message: "Authentication required",
+        message: "Unable to grant permissions",
       });
     }
-
-    const { target, permissions } = req.body;
-
-    const result = await PermissionController.grantPermission(
-      req.app.locals.db,
-      Number(req.params.id),
-      ownerId,
-      target,
-      permissions
-    );
-
-    return res.status(result.success ? 201 : 400).json(result);
-  } catch (error) {
-    next(error);
   }
-});
+);
 
-// 6. Revoke permissions from an individual user
-router.patch("/documents/:id/permissions/revoke", async (req, res, next) => {
-  try {
-    const ownerId = getAuthenticatedUserId(req);
+// Revoke permissions.
+router.patch(
+  "/documents/:id/permissions/revoke",
+  async (req: Request, res: Response) => {
+    try {
+      const ownerId = getAuthenticatedUserId(req);
 
-    if (!ownerId) {
-      return res.status(401).json({
+      if (!ownerId) {
+        return res.status(401).json({
+          success: false,
+          message: "Authentication required",
+        });
+      }
+
+      const documentId = getSingleParam(req.params.id);
+      const { target, permissions } = req.body;
+
+      if (
+        !documentId ||
+        !/^[1-9]\d*$/.test(documentId) ||
+        !target ||
+        !Array.isArray(permissions)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid permission details",
+        });
+      }
+
+      const result = await PermissionController.revokePermission(
+        getDatabase(req),
+        documentId,
+        ownerId,
+        target,
+        permissions
+      );
+
+      return res.status(result.success ? 200 : 400).json(result);
+    } catch (error) {
+      console.error("Revoke permission error:", error);
+
+      return res.status(500).json({
         success: false,
-        message: "Authentication required",
+        message: "Unable to revoke permissions",
       });
     }
-
-    const { target, permissions } = req.body;
-
-    const result = await PermissionController.revokePermission(
-      req.app.locals.db,
-      Number(req.params.id),
-      ownerId,
-      target,
-      permissions
-    );
-
-    return res.status(result.success ? 200 : 400).json(result);
-  } catch (error) {
-    next(error);
   }
-});
+);
 
 export default router;
