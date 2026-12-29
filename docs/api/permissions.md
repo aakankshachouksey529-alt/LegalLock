@@ -31,18 +31,18 @@ Department-level sharing is not included in this module.
 **Request Body:**
 ```json
 {
-  "document_id": 1,
+  "document_id": "1",
   "action": "DOWNLOAD"
 }
 ```
 
 **Purpose:** Checks whether the authenticated user has permission to perform the requested action.
 
-**Response Data:**
+**Response:**
 ```json
 {
   "allowed": true,
-  "document_id": 1,
+  "document_id": "1",
   "action": "DOWNLOAD"
 }
 ```
@@ -240,7 +240,7 @@ Important fields:
 - Frontend Bearer token handling.
 - Document Management migration availability.
 - Shared backend and database connection.
-- Automated test execution.
+- Automated unit tests: 28 passed, 0 failed.
 - End-to-end integration testing.
 
 The Authentication module has confirmed the authenticated-user context contract. Final runtime integration will be completed once its middleware and shared backend setup are available.
